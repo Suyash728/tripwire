@@ -9,6 +9,17 @@ export default defineConfig([
   ...nextTs,
   // eslint-config-next already registers the jsx-a11y plugin; add its strict rule set on top.
   { files: ["**/*.{js,jsx,ts,tsx}"], rules: jsxA11y.flatConfigs.strict.rules },
+  {
+    // Scrollable regions must be keyboard-focusable (axe: scrollable-region-focusable).
+    // Allow tabIndex on labelled role="region" wrappers only.
+    files: ["**/*.{js,jsx,ts,tsx}"],
+    rules: {
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { tags: [], roles: ["tabpanel", "region"], allowExpressionValues: true },
+      ],
+    },
+  },
   prettier,
   globalIgnores([
     ".next/**",

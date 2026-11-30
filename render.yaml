@@ -10,6 +10,14 @@ services:
       - {key: PYTHON_VERSION, value: "3.12.13"}
       - {key: GROQ_API_KEY, sync: false}
       - {key: GEMINI_API_KEY, sync: false}
-      - {key: CORS_ORIGINS, sync: false}
+      - {key: ALLOWED_ORIGINS, sync: false}            # exact Vercel origin, e.g. https://<app>.vercel.app
+      - {key: AGENT_SECRET_SUPPORT, sync: false}
+      - {key: AGENT_SECRET_REFUND, sync: false}
+      - {key: AGENT_SECRET_INVENTORY, sync: false}
+      - {key: AGENT_SECRET_FINANCE, sync: false}
+      - {key: ADMIN_TOKEN, sync: false}                # unset = admin routes closed
+      - {key: DEMO_MODE, value: "1"}                   # public console buttons; tamper needs this
+      - {key: RATE_LIMIT_PER_MIN, value: "600"}
+      - {key: ANCHOR_LOG_PATH, value: "/tmp/tripwire-anchor.log"}
       - {key: SUPABASE_URL, sync: false}              # optional: persist runs (docs/SUPABASE.md)
       - {key: SUPABASE_PUBLISHABLE_KEY, sync: false}  # publishable key only; never the secret key

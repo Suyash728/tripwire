@@ -15,24 +15,28 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
+from slowapi.errors import RateLimitExceeded  # noqa: E402
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
+from app.api.ratelimit import limiter  # noqa: E402
 from app.api.routes import envelope, router  # noqa: E402
+
+DEV_ORIGINS = ("http://localhost:3000", "http://localhost:3100")
 
 
 def _allowed_origins() -> list[str]:
-    raw = os.environ.get("ALLOWED_ORIGINS") or os.environ.get(
-        "CORS_ORIGINS", "http://localhost:3000"
-    )
-    # Include both UI dev port (3000) and Playwright e2e port (3100)
+    """Exact allowlist from ALLOWED_ORIGINS (or CORS_ORIGINS). Never "*".
+
+    Localhost dev/e2e origins are used only when no allowlist is configured, so a deployed
+    backend with ALLOWED_ORIGINS set accepts its own frontend and nothing else.
+    """
+    raw = os.environ.get("ALLOWED_ORIGINS") or os.environ.get("CORS_ORIGINS") or ""
     origins = [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
-    for fallback in ("http://localhost:3000", "http://localhost:3100"):
-        if fallback not in origins:
-            origins.append(fallback)
-    return origins
+    return origins or list(DEV_ORIGINS)
 
 
 app = FastAPI(title="Tripwire Gateway API", version="0.1.0")
+app.state.limiter = limiter
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins(),
@@ -63,6 +67,18 @@ async def validation_error_handler(_req: Request, exc: RequestValidationError) -
             None,
             success=False,
             error={"code": "validation_error", "message": str(exc.errors())},
+        ),
+    )
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_handler(_req: Request, exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content=envelope(
+            None,
+            success=False,
+            error={"code": "rate_limited", "message": f"rate limit exceeded: {exc.detail}"},
         ),
     )
 

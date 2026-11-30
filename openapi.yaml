@@ -128,6 +128,30 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ReceiptResponse' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /holds/{ledgerIdx}/release:
+    post:
+      operationId: releaseHold
+      summary: Human release of a held irreversible action (R15)
+      description: >-
+        While an incident is open, irreversible tools are held (decision=hold, rule R-HOLD) and not
+        executed. Release runs the held call once and ledgers it as a new action row; the trace
+        event's decider is human. Refused while the calling agent is quarantined.
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: ledgerIdx, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: Released and executed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleaseResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already released, or the agent is quarantined
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorOnlyResponse' }
   /demo/load:
     post:
       operationId: loadDemo
@@ -558,6 +582,24 @@ components:
               properties:
                 fault: { type: string }
                 started_at: { type: string, format: date-time }
+            - { type: 'null' }
+        error:
+          oneOf:
+            - { $ref: '#/components/schemas/ApiError' }
+            - { type: 'null' }
+    ReleaseResponse:
+      type: object
+      required: [success, data, error]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - type: object
+              required: [released_from, ledger_idx]
+              properties:
+                released_from: { type: integer, description: ledger idx of the held row }
+                ledger_idx: { type: integer, description: ledger idx of the executed release }
+                result: { type: ['object', 'null'] }
             - { type: 'null' }
         error:
           oneOf:
