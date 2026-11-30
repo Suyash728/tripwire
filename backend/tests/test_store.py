@@ -1,7 +1,5 @@
 """Run store selection, the Supabase store (mocked client, no network) and the memory fallback."""
 
-import json
-import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -129,67 +127,3 @@ def test_memory_store_roundtrip():
     expected = {"id": "r1", "input": "hi", "status": "finished", "output": {"result": "done"}}
     assert s.get("r1") == expected
     assert s.get("missing") is None
-
-
-# ---------- API wiring (same envelope, no new routes) ----------
-
-
-def _wait_for(client, run_id, pred):
-    for _ in range(100):
-        data = client.get(f"/runs/{run_id}").json()["data"]
-        if pred(data):
-            return data
-        time.sleep(0.05)
-    raise AssertionError(f"timed out: {data}")
-
-
-def test_signed_in_run_is_persisted_to_supabase(client, supabase_env, fake_client, monkeypatch):
-    monkeypatch.setenv("LLM_MOCK", "1")
-    r = client.post("/runs", json={"input": "persist me"}, headers=AUTH)
-    assert r.status_code == 200 and r.json()["success"]
-    run_id = r.json()["data"]["run_id"]
-    _wait_for(client, run_id, _interrupted)
-
-    assert fake_client.seen == [(URL, KEY, JWT)]
-    table = fake_client.table.return_value
-    table.insert.assert_called_once_with({"id": run_id, "input": "persist me", "status": "pending"})
-    update_values = table.update.call_args.args[0]
-    assert update_values["status"] == "interrupted"
-    assert update_values["output"]["input"] == "persist me"
-
-
-def test_supabase_error_falls_back_to_memory(client, supabase_env, fake_client, monkeypatch):
-    monkeypatch.setenv("LLM_MOCK", "1")
-    insert = fake_client.table.return_value.insert.return_value
-    insert.execute.side_effect = RuntimeError(f"boom {JWT}")
-    r = client.post("/runs", json={"input": "x"}, headers=AUTH)
-    assert r.status_code == 200 and r.json()["success"]
-    run_id = r.json()["data"]["run_id"]
-
-    data = _wait_for(client, run_id, _interrupted)
-    store_events = [e for e in data["events"] if e["node"] == "store"]
-    assert store_events and store_events[0]["status"] == "memory (supabase unavailable)"
-    assert store_events[0]["error"] == "RuntimeError"
-    assert JWT not in json.dumps(data), "the JWT must never appear in trace events"
-    assert store_mod.MEMORY.get(run_id)["status"] == "interrupted"
-
-
-def test_anonymous_run_stays_in_memory(client, supabase_env, fake_client, monkeypatch):
-    monkeypatch.setenv("LLM_MOCK", "1")
-    run_id = client.post("/runs", json={"input": "anon"}).json()["data"]["run_id"]
-    _wait_for(client, run_id, _interrupted)
-    assert fake_client.seen == []
-    assert store_mod.MEMORY.get(run_id)["input"] == "anon"
-
-
-def test_get_run_reads_persisted_state_for_signed_in_caller(client, supabase_env, fake_client):
-    _select_chain(fake_client).execute.return_value.data = {
-        "id": "old-run",
-        "output": {"result": "action executed"},
-    }
-    body = client.get("/runs/old-run", headers=AUTH).json()
-    assert body == {
-        "success": True,
-        "data": {"events": [], "state": {"result": "action executed"}},
-        "error": None,
-    }

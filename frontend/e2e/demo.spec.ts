@@ -15,6 +15,12 @@ test("load incident, quarantine, rollback, receipt, tamper", async ({ page }) =>
   await expect(page.getByTestId("compare-table")).toBeVisible();
   await expect(page.getByTestId("chain-status")).toContainText(/ok|verified/i);
 
+  // R15: the Support reply sent after the trip is held until a human releases it.
+  const release = page.getByRole("button", { name: /Release held action #\d+/ });
+  await expect(release).toBeVisible();
+  await release.click();
+  await expect(page.getByText("released by human")).toBeVisible();
+
   const results = await new AxeBuilder({ page }).analyze();
   const serious = results.violations.filter(
     (v) => v.impact === "serious" || v.impact === "critical",

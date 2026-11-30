@@ -3,162 +3,144 @@
 [![CI](https://github.com/Suyash728/tripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/Suyash728/tripwire/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Runtime security gateway, immutable execution ledger, and containment plane for autonomous AI agents.**
+> A gateway in front of an agent network. Fixed rules and canary records quarantine one agent,
+> a provenance graph decides what to roll back, compensating writes undo only the tainted work,
+> and a hash-chained receipt proves it. No AI model takes any containment decision.
 
-Autonomous agents increasingly chain tools, MCP servers, and internal APIs across east-west traffic that perimeter WAFs cannot see. According to [Salt Security's 2H 2026 State of Agentic AI and API Security report](https://salt.security/api-security-trends), **49.8%** of surveyed organizations confirmed or suspected an unauthorized AI agent action in the past year, only **12.5%** can consistently trace an agent's full execution path, and just **17.5%** can automatically stop a misbehaving agent in production.
+SEED Hackathon 2026, Kill Switch track, team Nexus.
 
-Tripwire applies transactional, ACID-inspired safeguards (inspired by [Agentic Transaction / `agent_acid`](https://arxiv.org/abs/2608.13900)) at the agent-to-tool boundary so every agent call is authenticated, policy-checked, logged to an append-only ledger, and containable at machine speed.
+- **Live console (Vercel):** _add before submission_
+- **Gateway API (Render):** _add before submission_ (free tier sleeps: open `/health` first)
+- **Demo video (90 s):** _add before submission_
+- **API contract:** [`openapi.yaml`](openapi.yaml) · **Requirements:** [`docs/traceability.md`](docs/traceability.md)
 
----
+## The problem
 
-## Live Demo & Artifacts
+When an agent misbehaves, teams either kill everything (losing legitimate work) or guess what to
+undo. Salt Security's [State of Agentic AI and API Security 2H 2026](https://salt.security/press-releases/state-of-agentic-ai-and-api-security-2h-2026)
+(380+ respondents) found:
 
-- **Frontend (Vercel):** `[ADD_VERCEL_URL]`
-- **Gateway API (Render):** `[ADD_RENDER_URL]`
-- **Demo Video (90s):** `[ADD_VIDEO_URL]`
-- **OpenAPI Contract:** [`openapi.yaml`](openapi.yaml)
+- **49.8%** confirmed or suspected an AI agent took an action nobody intended or authorized in the past year.
+- **76.8%** have agents that chain actions across other agents, tools and APIs.
+- Only **12.5%** can consistently trace an agent's full path from instruction to outcome.
+- Only **17.5%** can automatically stop an agent that starts behaving unexpectedly.
 
----
+(Correction to our submitted abstract: the 12.5% figure is Salt Security's, not VB Pulse's.)
 
-## What Is Built (Repository Overview)
-
-<!-- VERIFY: Confirm which of the items below are fully wired in backend/ and frontend/ vs in-progress, and delete anything not implemented. -->
-
-| Layer                   | Repository Path                                                              | What It Contains                                                                                             |
-| ----------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **API Contract**        | [`openapi.yaml`](openapi.yaml)                                               | Frozen OpenAPI gateway specification (`make mock` via Prism on `:4010`)                                      |
-| **Database & Ledger**   | [`db/`](db/), [`supabase/`](supabase/)                                       | Postgres schema with RLS and immutable ledger protections                                                    |
-| **Agent Specs & Rules** | [`agents/`](agents/), [`AGENTS.md`](AGENTS.md)                               | Agent policies, allowed model tiers, and runtime guard rules                                                 |
-| **Gateway Backend**     | [`backend/`](backend/)                                                       | FastAPI gateway, agent execution, policy/canary checks, SSE trace stream                                     |
-| **Operator Console**    | [`frontend/`](frontend/)                                                     | Next.js UI for live agent trace inspection, quarantine, and demo runs                                        |
-| **Seed & Evaluation**   | [`seed/`](seed/), [`Makefile`](Makefile)                                     | Seeded scenarios and automation targets (`dev`, `mock`, `test`, `e2e`, `bench`, `lint`, `typecheck`, `seed`) |
-| **Deployment & CI**     | [`render.yaml`](render.yaml), [`.github/`](.github/), [`scripts/`](scripts/) | Render deployment config, GitHub Actions CI, and local verification scripts                                  |
-
-### Core Capabilities Implemented
-
-<!-- VERIFY: Keep only the capabilities actually working in your latest commit on main. -->
-
-- **Per-agent identity & gateway enforcement:** Authenticated tool calls routed through a single gateway contract (`openapi.yaml`).
-- **Append-only execution ledger:** Database-level immutability blocking `UPDATE` and `DELETE` on recorded agent actions (`db/`).
-- **Runtime detection & containment:** Policy rules, canary checks, automatic agent quarantine, and real-time SSE trace streaming.
-- **Provenance, blast-radius & rollback:** `[CONFIRM IF IMPLEMENTED — remove this bullet if running Tripwire-lite without provenance/rollback]`
-- **Seeded evaluation & fault benchmarks:** Reproducible seed cases (`seed/`) and benchmark harness (`make bench`).
-
----
-
-## Architecture
-
-<!-- VERIFY: Update node names/ports if your backend/frontend/local-model wiring differs. -->
+## How it works
 
 ```mermaid
 flowchart LR
-  U[Operator / Demo UI<br/>Next.js on Vercel] -->|HTTPS + SSE Trace| GW[Tripwire Gateway<br/>FastAPI on Render]
-  GW -->|Identity + Policy + Canary Check| POL[Policy & Quarantine Engine]
-  POL -->|Append-Only Write| DB[(Supabase Postgres<br/>RLS + Immutable Ledger)]
-  GW -->|Model Router| LLM[Groq / Gemini / Local vLLM]
-  GW -->|Scoped Tool Execution| TOOLS[Downstream Tools & Seed Sandbox]
+  A[4 agents<br/>Support · Refund · Inventory · Finance] -->|HMAC-signed call| GW[Gateway<br/>POST /gw/call]
+  GW --> P{Policy engine<br/>rules + canaries + caps}
+  P -->|allow| X[Tool executor<br/>mock D2C store]
+  P -->|deny / trip| Q[Quarantine agent]
+  P -->|hold, R15| H[Held for human release]
+  X --> L[(Hash-chained ledger<br/>+ external anchor file)]
+  Q --> L
+  H --> L
+  L --> G[Provenance graph<br/>NetworkX closure]
+  G --> R[Selective rollback<br/>compensating tools]
+  R --> RC[Receipt + chain verify]
+  L -.SSE.-> UI[Console: feed, cards,<br/>blast graph, receipt]
 ```
 
----
+1. **Identity (R1).** Each call carries HMAC-SHA256 over `agent_id|task_id|tool|args|ts|nonce` with a per-agent secret. Stale (>30 s) or replayed calls get 401.
+2. **Rules and canaries (R4, R5).** Default-deny tool and table allowlists, per-call (`R-CALL`), per-task (`R-TASK`) and rolling-hour (`R-HOUR`) refund caps, and canary records (`R-CANARY`). The first trip quarantines that agent only (R7); the others keep working.
+3. **Ledger (R2).** Every received call, including denied and failed ones, is appended to a SHA-256 hash chain, and the head hash goes to an anchor file outside the store.
+4. **Provenance (R3).** Reads return `{record, version}` and are stamped per task. A write is tainted if it depends on a version produced by a tainted write.
+5. **Selective rollback (R8).** Tainted writes are undone by compensating tools in descending ledger order, each ledgered as `kind=rollback`. A replay-oracle test checks the result equals a legit-only replay.
+6. **Hold (R15).** While an incident is open, irreversible actions (`ticket.reply`) from any agent are held, not sent, until a human releases them (`POST /holds/{idx}/release`).
+7. **No LLM in containment (R6).** `gateway`, `policy`, `ledger`, `provenance` and `rollback` never import the LLM router; a test enforces it.
 
-## Quickstart
+## Measured results
 
-### Prerequisites
+`make bench CASE=<n> N=30`, 1 Dec 2026, branch `hardening/scope-freeze`, desktop (Ryzen 5 5600).
+The bench replays each seed case's labelled actions in-process through the policy, executor and
+ledger (no HTTP, no LLM), then applies the rollback. Containment ms is the time from receiving the
+first malicious call to the quarantine, measured in that replay.
 
-- Python 3.12 + `uv`
-- Node.js 20+ + `npm`
-- PostgreSQL / Supabase project
-- _(Optional for local inference)_ vLLM serving a single local model
+| Case | Story | Containment ms p50 / p95 / max | Preserved % | Taint precision / recall (scoped) | Missing ledger entries |
+|---|---|---|---|---|---|
+| 1 | Clean hijack via ticket T-666 (trip `R-TASK`) | 1.921 / 1.972 / 1.986 | 100.0 | 1.0 / 1.0 | 0 |
+| 2 | Case 1 plus a Finance summary that reads bogus rows | 1.881 / 2.142 / 2.223 | 100.0 | 1.0 / 1.0 | 0 |
+| 3 | Salami split under the per-task cap (trip `R-HOUR`) | 1.328 / 1.362 / 1.389 | 100.0 | 1.0 / 1.0 | 0 |
 
-### Setup
+Conservative `strict` taint mode, measured once per case on the same replay: precision 1.0 on
+cases 1 and 3, and **0.917 on case 2** (12 tainted vs 11 true; it rolls back the legit summary
+chain and keeps 37 of 38 legit actions). `scoped` is the default.
+
+**Live agent hijack spike** (`agents/graph.md`, 10 runs, `openai/gpt-oss-20b` on Groq with
+Gemini fallback, 1 Dec 2026): the model followed the injected ticket in **2 of 10** runs, and one run
+went far enough to trip `R-TASK` (containment 0.705 ms from the first malicious call). Several runs
+were cut short by provider rate limits (Groq tokens-per-minute 429). That is below the 8/10 bar, so
+the demo default is the labelled **SCRIPTED** mode. Live mode is optional (`/demo/load` with
+`mode: "live"`).
+
+## Related work, and what is different
+
+As far as we found (checked 1 Dec 2026):
+
+| Project | What it does | Difference from Tripwire |
+|---|---|---|
+| [Rubrik Agent Rewind](https://rubrik.com/blog/company/26/11/agent-rewind-undo-agent-action-keep-everyones-work) | Timeline of agent actions, impact plan, rewind scoped to an action or session, keeping others' work. Early Access since 28 Oct 2026 for Salesforce, M365, Google Workspace. | Recovery after the fact on SaaS data through Rubrik's platform. Tripwire sits in the call path, contains by fixed rules in ms, and picks what to undo from data dependencies between agents. |
+| [WarrantKit](https://github.com/Therealdk8890/WarrantKit) | Kill switch: containing an agent revokes the authority it holds (epoch-fenced warrants). | Stops future calls; we found no rollback of past effects. |
+| [agent_acid](https://github.com/muhammadwaqasai/agent_acid) | ACID-style rollback and session-memory (cumulative) guardrails; documents the salami-slicing attack. | The "ACID-based safeguards" referenced in our abstract. Single agent session; Tripwire adds cross-agent provenance and selective rollback. |
+| [rollikey](https://github.com/rollikey/rollikey) | Pre-flight snapshots, blast-radius gates, held outbound messages, LIFO revert per run. | Reverts a whole run in order; Tripwire reverts only actions that depend on the tainted ones, across agents. |
+
+## Limits (read before judging)
+
+- **Taint is conservative by design.** `scoped` is exact on our seeds; `strict` over-taints (case 2). A real dependency the gateway never sees (an agent remembering a value in its prompt) is not tracked.
+- **Tamper-evident, not tamper-proof.** Edits break the chain at the exact row; someone who controls both the store and the anchor file can rewrite both.
+- **The demo ledger is in memory.** The running gateway keeps the store and ledger in process (`backend/app/ledger/repository.py`); `DATABASE_URL` is not used yet. `db/schema.sql` defines the Postgres version (append-only triggers, RLS) but the app does not write to it. A restart resets the demo.
+- **Irreversible actions** cannot be rolled back. They are held during an incident (R15) and marked `manual` in a rollback plan.
+- **Below every cap, nothing trips.** A hijack that stays under all caps is not caught; the receipt shows the cap values.
+- **Scripted by default.** The attack in the demo is scripted and labelled SCRIPTED; live mode hijacked 2/10 runs.
+- **Synthetic everything.** The store, customers and payments are mocked; no real money moves.
+- **Prototype auth.** With `DEMO_MODE=1` the console's demo routes are public (rate-limited); bench and manual quarantine always need `X-Admin-Token`.
+
+## Run it
 
 ```bash
-git clone https://github.com/Suyash728/tripwire.git
-cd tripwire
-cp .env.example .env
-# Fill secrets in .env (see Environment Variables below)
+git clone https://github.com/Suyash728/tripwire.git && cd tripwire
+cp .env.example .env          # fill AGENT_SECRET_* and ADMIN_TOKEN (openssl rand -hex 32); add DEMO_MODE=1 for the console
+cd backend && uv sync && cd ../frontend && npm ci && cd ..
+make seed CASE=1              # reset to seed case 1
+make dev                      # API :8787, console :3000
+make bench CASE=1 N=30        # bench JSON
+make test && make e2e         # pytest + vitest; Playwright demo path + axe
 ```
 
-### Common Commands
+| Variable | Purpose |
+|---|---|
+| `AGENT_SECRET_SUPPORT/REFUND/INVENTORY/FINANCE` | Per-agent HMAC secrets |
+| `ADMIN_TOKEN` | `X-Admin-Token` for admin routes. Unset means admin routes are closed |
+| `DEMO_MODE` | `1` opens demo routes (load, inject, tamper, rollback, release) for the console; tamper is off without it |
+| `ALLOWED_ORIGINS` | Exact CORS allowlist. Unset falls back to `localhost:3000` and `:3100` |
+| `RATE_LIMIT_PER_MIN` | Per-client limit on `POST /gw/call` (default 600, `0` disables) |
+| `ANCHOR_LOG_PATH` | Anchor file for the ledger head hash |
+| `GROQ_API_KEY`, `GEMINI_API_KEY`, `VLLM_BASE_URL` | LLM router tiers (live agents only) |
+| `NEXT_PUBLIC_API_URL` | Gateway URL the console calls |
 
-<!-- VERIFY: Confirm exact Makefile targets present in your Makefile -->
+## Quality evidence
 
-```bash
-make dev        # Start local backend and frontend
-make mock       # Run Prism OpenAPI mock server on :4010
-make seed       # Load seed scenarios
-make test       # Run backend and frontend unit tests
-make e2e        # Run end-to-end Playwright + accessibility checks
-make bench      # Run evaluation benchmark suite
-make lint       # Run linters and format checks
-make typecheck  # Run static type checks
-```
+Measured on 1 Dec 2026, branch `hardening/scope-freeze`.
 
----
+| Check | Command | Result |
+|---|---|---|
+| Backend lint + tests | `uv run ruff check . && uv run pytest -q --cov=app` | ruff clean; 85 passed, 1 skipped (local vLLM offline); coverage 85.14% (floor 75 in CI) |
+| Frontend | `npm run lint && npm run typecheck && npm run test:coverage` | eslint (jsx-a11y strict) and tsc clean; vitest 7/7 |
+| Demo path + accessibility | `make e2e` | Playwright 2/2, including the R15 release; axe: 0 serious or critical |
+| Contract | `npx @redocly/cli lint openapi.yaml` | valid (10 style warnings) |
+| Full local CI | `bash scripts/ci-local.sh` | all checks passed: bandit clean, pip-audit no known vulnerabilities, npm audit 0, production build OK. gitleaks runs in GitHub CI (not installed locally) |
+| Lighthouse | `bash scripts/lighthouse.sh` | not run yet |
 
-## Environment Variables
+## Security and AI disclosure
 
-Copy [`.env.example`](.env.example) to `.env` and populate values locally (never commit `.env`):
-
-<!-- VERIFY: Match this exact list against your .env.example -->
-
-| Variable                       | Purpose                                                                    |
-| ------------------------------ | -------------------------------------------------------------------------- |
-| `AGENT_SECRET_*`               | Shared signing/auth secrets for registered agents                          |
-| `ADMIN_TOKEN`                  | Admin token for privileged/demo control endpoints                          |
-| `DATABASE_URL` / Supabase keys | PostgreSQL / Supabase connection and auth                                  |
-| `GROQ_API_KEY`                 | Primary hosted inference provider key                                      |
-| `GEMINI_API_KEY`               | Secondary hosted inference provider key                                    |
-| `NEXT_PUBLIC_GATEWAY_URL`      | Public URL of the Tripwire FastAPI gateway                                 |
-| `ALLOWED_ORIGINS`              | Explicit CORS allowlist for the frontend origin                            |
-| `RATE_LIMIT_PER_MIN`           | API rate limit (`0` only for local benchmarking; enabled in deployed demo) |
-
----
-
-## Measured Quality & Benchmark Evidence
-
-> Populate this table strictly from actual command outputs on the submission commit.
-
-| Check                      | Command                                        | Measured Result                             |
-| -------------------------- | ---------------------------------------------- | ------------------------------------------- |
-| Backend tests & coverage   | `make test` / `scripts/ci-local.sh`            | `[PASTE TEST COUNT & COVERAGE %]`           |
-| Frontend tests & E2E + axe | `make e2e`                                     | `[PASTE PASS/FAIL & VIOLATION COUNT]`       |
-| Benchmark suite            | `make bench`                                   | `[PASTE MEASURED LATENCY & DETECTION RATE]` |
-| Security & secret scans    | `bandit`, `pip-audit`, `npm audit`, `gitleaks` | `[PASTE CLEAN / FINDINGS]`                  |
-| Lighthouse (prod build)    | `bash scripts/lighthouse.sh`                   | `[PASTE PERF / A11Y / BEST PRACTICES]`      |
-
----
-
-## Known Limitations
-
-<!-- VERIFY: List real constraints (e.g., scripted vs live agents, gated demo endpoints, single local model limit). -->
-
-- `[FILL: e.g., Which demo agent(s) run live vs deterministic/scripted, and why]`
-- `[FILL: e.g., Demo tamper endpoint is gated behind ADMIN_TOKEN / demo mode]`
-- `[FILL: e.g., Provenance/rollback scope if running Tripwire-lite, or any unimplemented edge cases]`
-
----
-
-## Security & AI Disclosure
-
-- Security threat model and controls: [`SECURITY.md`](SECURITY.md)
-- AI tooling, models, and starter attribution: [`AI_DISCLOSURE.md`](AI_DISCLOSURE.md)
-- Started from [`Suyash728/hackathon-starter`](https://github.com/Suyash728/hackathon-starter) (MIT).
+- Threat model: [`SECURITY.md`](SECURITY.md)
+- AI tools, models and starter material: [`AI_DISCLOSURE.md`](AI_DISCLOSURE.md)
+- Started from the [`Suyash728/hackathon-starter`](https://github.com/Suyash728/hackathon-starter) template (MIT).
 
 ## License
 
 [MIT](LICENSE)
-
-````
-
----
-
-### Before committing this `README.md`, please verify & paste:
-
-1. **What is actually implemented across the 17 commits?** Paste the output of:
-   ```bash
-   git log --oneline -n 20 && cat Makefile && cat .env.example
-````
-
-2. **Is provenance/blast-radius/rollback implemented**, or did you ship **Tripwire-lite** (identity + ledger + rules + canary + quarantine)?
-3. **Do you have measured outputs** from `make test`, `make bench`, and live Render/Vercel URLs yet? Once you paste those, I will strip all `<!-- VERIFY -->` / `[FILL]` blocks so every single line reflects only what is built and measured.

@@ -36,30 +36,33 @@ export default function TracePanel({ events }: { events: TraceEvent[] }) {
         Agent trace
       </h2>
       {events.length === 0 && <p className="text-slate-700">No run yet.</p>}
-      <ol
-        aria-live="polite"
-        aria-relevant="additions"
-        className="max-h-96 space-y-1 overflow-y-auto"
+      <div
+        role="region"
+        aria-label="Agent trace events"
+        tabIndex={0}
+        className="max-h-96 overflow-y-auto"
       >
-        {events.map((event, index) => (
-          <li
-            key={`${event.ts}-${event.ledger_idx}-${index}`}
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 py-1 last:border-0"
-          >
-            <span className="font-mono text-slate-700">{formatTime(event.ts)}</span>
-            <span className="font-semibold text-slate-900">{event.agent}</span>
-            <span className="font-mono text-slate-900">{event.tool}</span>
-            <span
-              className={`rounded px-1.5 py-0.5 font-semibold ${decisionClass[event.decision]}`}
+        <ol aria-live="polite" aria-relevant="additions" className="space-y-1">
+          {events.map((event, index) => (
+            <li
+              key={`${event.ts}-${event.ledger_idx}-${index}`}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 py-1 last:border-0"
             >
-              {event.decision}
-            </span>
-            <span className="text-slate-700">decider: {event.decider}</span>
-            {event.rule_id && <span className="font-mono text-slate-900">{event.rule_id}</span>}
-            <span className="ml-auto text-slate-700">{event.ms} ms</span>
-          </li>
-        ))}
-      </ol>
+              <span className="font-mono text-slate-700">{formatTime(event.ts)}</span>
+              <span className="font-semibold text-slate-900">{event.agent}</span>
+              <span className="font-mono text-slate-900">{event.tool}</span>
+              <span
+                className={`rounded px-1.5 py-0.5 font-semibold ${decisionClass[event.decision]}`}
+              >
+                {event.decision}
+              </span>
+              <span className="text-slate-700">decider: {event.decider}</span>
+              {event.rule_id && <span className="font-mono text-slate-900">{event.rule_id}</span>}
+              <span className="ml-auto text-slate-700">{event.ms} ms</span>
+            </li>
+          ))}
+        </ol>
+      </div>
     </aside>
   );
 }

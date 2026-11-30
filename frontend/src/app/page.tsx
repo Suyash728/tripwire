@@ -74,14 +74,10 @@ const FALLBACK_AGENTS: Agent[] = [
   { id: "finance", name: "Finance Agent", status: "active", blocked_calls: 0 },
 ];
 
-const ADMIN_TOKEN = process.env.NEXT_PUBLIC_ADMIN_TOKEN ?? "";
-
+// No admin token in the client bundle: the backend opens its demo routes only when it runs
+// with DEMO_MODE=1. Bench and manual quarantine stay admin-only.
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  if (ADMIN_TOKEN && !headers.has("x-admin-token")) {
-    headers.set("x-admin-token", ADMIN_TOKEN);
-  }
-  const res = await fetch(`${API}${path}`, { ...init, headers });
+  const res = await fetch(`${API}${path}`, init);
   const body = (await res.json()) as Envelope<T>;
   if (!body.success) {
     const message = typeof body.error === "string" ? body.error : body.error?.message;
@@ -114,6 +110,7 @@ export default function Home() {
   const [mode, setMode] = useState("SCRIPTED");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [released, setReleased] = useState<Set<number>>(() => new Set());
 
   const run = useCallback(async (label: string, fn: () => Promise<void>) => {
     setError(null);
@@ -191,6 +188,14 @@ export default function Home() {
   const injectFault = () =>
     run("Injecting fault", async () => {
       await api("/demo/inject", postJson({ fault: "injection" }));
+      await refreshAll();
+    });
+
+  const releaseHold = (idx: number) =>
+    run("Releasing held action", async () => {
+      // R15: a human releases an irreversible action that was held during the incident.
+      await api(`/holds/${idx}/release`, { method: "POST" });
+      setReleased((prev) => new Set(prev).add(idx));
       await refreshAll();
     });
 
@@ -399,27 +404,34 @@ export default function Home() {
           <div className="mt-4 space-y-2">
             <h3 className="text-sm font-semibold">Nodes</h3>
             {blast !== null && blast.nodes.length > 0 ? (
-              <ul className="max-h-72 space-y-1 overflow-y-auto">
-                {blast.nodes.map((node) => (
-                  <li
-                    key={node.ledger_idx}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-100 px-2 py-1 text-sm text-slate-900"
-                  >
-                    <span className="font-mono">
-                      #{node.ledger_idx} · {node.agent_id} · {node.tool}
-                    </span>
-                    <span
-                      className={
-                        node.tainted
-                          ? "rounded bg-red-100 px-2 py-0.5 font-semibold text-red-900"
-                          : "rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900"
-                      }
+              <div
+                role="region"
+                aria-label="Blast radius entries"
+                tabIndex={0}
+                className="max-h-72 overflow-y-auto"
+              >
+                <ul className="space-y-1">
+                  {blast.nodes.map((node) => (
+                    <li
+                      key={node.ledger_idx}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-100 px-2 py-1 text-sm text-slate-900"
                     >
-                      {node.tainted ? "tainted" : "preserved"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                      <span className="font-mono">
+                        #{node.ledger_idx} · {node.agent_id} · {node.tool}
+                      </span>
+                      <span
+                        className={
+                          node.tainted
+                            ? "rounded bg-red-100 px-2 py-0.5 font-semibold text-red-900"
+                            : "rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900"
+                        }
+                      >
+                        {node.tainted ? "tainted" : "preserved"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : (
               <p className="text-sm text-slate-700">
                 No incident data yet. Load a sample incident.
@@ -503,24 +515,45 @@ export default function Home() {
         {entries.length === 0 ? (
           <p className="mt-2 text-sm text-slate-700">No ledger entries yet.</p>
         ) : (
-          <ol className="mt-3 max-h-96 space-y-2 overflow-y-auto">
-            {entries.map((entry) => (
-              <li
-                key={entry.idx}
-                data-testid={`ledger-row-${entry.idx}`}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-slate-100 px-2 py-1 text-sm text-slate-900"
-              >
-                <span className="font-mono font-semibold">#{entry.idx}</span>
-                <span>{entry.agent_id}</span>
-                <span className="font-mono">{entry.tool}</span>
-                <span className="rounded bg-slate-200 px-2 py-0.5 font-semibold">
-                  {entry.decision}
-                </span>
-                {entry.rule_id && <span className="font-mono">rule: {entry.rule_id}</span>}
-                <span className="font-mono text-slate-700">{entry.hash.slice(0, 12)}</span>
-              </li>
-            ))}
-          </ol>
+          <div
+            role="region"
+            aria-label="Ledger entries"
+            tabIndex={0}
+            className="mt-3 max-h-96 overflow-y-auto"
+          >
+            <ol className="space-y-2">
+              {entries.map((entry) => (
+                <li
+                  key={entry.idx}
+                  data-testid={`ledger-row-${entry.idx}`}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-slate-100 px-2 py-1 text-sm text-slate-900"
+                >
+                  <span className="font-mono font-semibold">#{entry.idx}</span>
+                  <span>{entry.agent_id}</span>
+                  <span className="font-mono">{entry.tool}</span>
+                  <span className="rounded bg-slate-200 px-2 py-0.5 font-semibold">
+                    {entry.decision}
+                  </span>
+                  {entry.rule_id && <span className="font-mono">rule: {entry.rule_id}</span>}
+                  <span className="font-mono text-slate-700">{entry.hash.slice(0, 12)}</span>
+                  {entry.decision === "hold" &&
+                    (released.has(entry.idx) ? (
+                      <span className="font-semibold text-emerald-800">released by human</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => releaseHold(entry.idx)}
+                        disabled={busy !== null}
+                        aria-label={`Release held action #${entry.idx}`}
+                        className="rounded bg-amber-700 px-2 py-0.5 font-semibold text-white hover:bg-amber-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-900 disabled:opacity-60"
+                      >
+                        Release
+                      </button>
+                    ))}
+                </li>
+              ))}
+            </ol>
+          </div>
         )}
       </section>
 

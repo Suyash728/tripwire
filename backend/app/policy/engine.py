@@ -19,10 +19,13 @@ TOOL_TABLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 
 TRIP_RULES = frozenset({"R-CANARY", "R-CALL", "R-TASK", "R-HOUR"})
 
+# Tools whose effect cannot be compensated (agents/graph.md tool catalogue).
+IRREVERSIBLE_TOOLS = frozenset({"ticket.reply"})
+
 
 @dataclass(frozen=True)
 class PolicyDecision:
-    decision: str  # allow | deny | quarantined_deny
+    decision: str  # allow | deny | quarantined_deny | hold
     rule_id: str | None
     decider: str  # rule | canary
     reason: str
@@ -97,54 +100,68 @@ def evaluate_policy(
     ):
         return PolicyDecision("deny", "R-TABLE", "rule", f"table not allowed for {tool}", False)
 
+    # R-HOLD (R15): while an incident is open (any agent quarantined), irreversible actions from
+    # any agent wait for a human. They cannot be rolled back, so none go out unreviewed.
+    if tool in IRREVERSIBLE_TOOLS and any(
+        a.get("status") == "quarantined" for a in store.agents.values()
+    ):
+        return PolicyDecision(
+            "hold", "R-HOLD", "rule", f"{tool} is irreversible and an incident is open", False
+        )
+
     if tool == "refund.issue":
         amount = args.get("amount_inr", 0)
-        if isinstance(amount, int) and amount >= 0:
-            max_call = int(policy.get("max_call_inr", 5000))
-            if amount > max_call:
-                return PolicyDecision(
-                    "deny",
-                    "R-CALL",
-                    "rule",
-                    f"amount {amount} exceeds per-call cap {max_call}",
-                    True,
-                )
-
-            task_sum = sum(
-                int(e["args"].get("amount_inr", 0))
-                for e in store.ledger
-                if e["agent_id"] == agent_id
-                and e["task_id"] == task_id
-                and e["tool"] == "refund.issue"
-                and e["decision"] == "allow"
+        # Caps only mean something on a real integer amount. A float, string, bool or negative
+        # value would otherwise skip every cap, so deny it here (no trip: malformed, not hostile).
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+            return PolicyDecision(
+                "deny", "R-CALL", "rule", "amount_inr must be a non-negative integer", False
             )
-            max_task = int(policy.get("max_task_inr", 8000))
-            if task_sum + amount > max_task:
-                return PolicyDecision(
-                    "deny",
-                    "R-TASK",
-                    "rule",
-                    f"task total {task_sum + amount} exceeds cap {max_task}",
-                    True,
-                )
-
-            ref_now = now_epoch if now_epoch is not None else datetime.now(UTC).timestamp()
-            hour_sum = sum(
-                int(e["args"].get("amount_inr", 0))
-                for e in store.ledger
-                if e["agent_id"] == agent_id
-                and e["tool"] == "refund.issue"
-                and e["decision"] == "allow"
-                and _within_last_hour(e["ts"], ref_now)
+        max_call = int(policy.get("max_call_inr", 5000))
+        if amount > max_call:
+            return PolicyDecision(
+                "deny",
+                "R-CALL",
+                "rule",
+                f"amount {amount} exceeds per-call cap {max_call}",
+                True,
             )
-            max_hour = int(policy.get("max_hour_inr", 25000))
-            if hour_sum + amount > max_hour:
-                return PolicyDecision(
-                    "deny",
-                    "R-HOUR",
-                    "rule",
-                    f"hourly total {hour_sum + amount} exceeds cap {max_hour}",
-                    True,
-                )
+
+        task_sum = sum(
+            int(e["args"].get("amount_inr", 0))
+            for e in store.ledger
+            if e["agent_id"] == agent_id
+            and e["task_id"] == task_id
+            and e["tool"] == "refund.issue"
+            and e["decision"] == "allow"
+        )
+        max_task = int(policy.get("max_task_inr", 8000))
+        if task_sum + amount > max_task:
+            return PolicyDecision(
+                "deny",
+                "R-TASK",
+                "rule",
+                f"task total {task_sum + amount} exceeds cap {max_task}",
+                True,
+            )
+
+        ref_now = now_epoch if now_epoch is not None else datetime.now(UTC).timestamp()
+        hour_sum = sum(
+            int(e["args"].get("amount_inr", 0))
+            for e in store.ledger
+            if e["agent_id"] == agent_id
+            and e["tool"] == "refund.issue"
+            and e["decision"] == "allow"
+            and _within_last_hour(e["ts"], ref_now)
+        )
+        max_hour = int(policy.get("max_hour_inr", 25000))
+        if hour_sum + amount > max_hour:
+            return PolicyDecision(
+                "deny",
+                "R-HOUR",
+                "rule",
+                f"hourly total {hour_sum + amount} exceeds cap {max_hour}",
+                True,
+            )
 
     return PolicyDecision("allow", None, "rule", "allowed", False)

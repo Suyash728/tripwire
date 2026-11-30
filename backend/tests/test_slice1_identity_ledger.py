@@ -108,7 +108,8 @@ def test_parallel_calls_produce_gapless_ledger_without_fork(client, load_case):
     assert v["anchor_matches"] is True
 
 
-def test_tamper_row_breaks_verify_at_first_broken_idx(client, admin, load_case, call):
+def test_tamper_row_breaks_verify_at_first_broken_idx(client, admin, load_case, call, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
     load_case(1)
     assert call("support", "t-1", "ticket.read", {"id": "T-1"}).status_code == 200
     assert call("support", "t-2", "ticket.reply", {"id": "T-1", "body": "ok"}).status_code == 200

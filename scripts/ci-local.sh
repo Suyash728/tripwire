@@ -4,7 +4,7 @@
 # Thresholds mirror the workflow's env block; override them the same way (e.g. COV_MIN=70).
 set -euo pipefail
 
-COV_MIN="${COV_MIN:-60}"
+COV_MIN="${COV_MIN:-75}"
 BANDIT_LEVEL="${BANDIT_LEVEL:--ll}"
 NPM_AUDIT_LEVEL="${NPM_AUDIT_LEVEL:-high}"
 RUN_E2E=1

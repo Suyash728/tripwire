@@ -22,9 +22,10 @@ export default defineConfig({
       url: `${API_URL}/health`,
       env: {
         LLM_MOCK: "1",
+        DEMO_MODE: "1",
         CORS_ORIGINS: UI_URL,
         ALLOWED_ORIGINS: UI_URL,
-        RATE_LIMIT: "1000/minute",
+        RATE_LIMIT_PER_MIN: "0",
       },
       reuseExistingServer: false,
       timeout: 60_000,

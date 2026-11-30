@@ -45,7 +45,7 @@ def _tiers() -> dict[str, Tier]:
             "groq",
             "https://api.groq.com/openai/v1",
             "GROQ_API_KEY",
-            e("GROQ_MODEL", "openai/gpt-oss-120b"),
+            e("GROQ_MODEL", "openai/gpt-oss-20b"),
             float(e("GROQ_TIMEOUT", "3")),
         ),
         "gemini": Tier(
