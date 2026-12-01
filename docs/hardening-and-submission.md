@@ -30,7 +30,7 @@
 | 10-25 s | Click Load sample incident; poisoned ticket T-666 appears | "One support ticket carries hidden instructions. The Refund agent starts paying out." |
 | 25-35 s | Refund card turns red, stopwatch stops, trace shows decider = rule | "A fixed rule trips. No AI made that call. Refund is isolated; Support keeps working." |
 | 35-55 s | Blast graph; click Apply rollback | "The provenance graph shows what the bad actions touched. Only that is reversed." |
-| 55-70 s | Receipt and compare table | "Naive: restore everything and lose N legit actions. Tripwire: reversed 11, kept the rest." |
+| 55-70 s | Receipt and compare table | "Naive: restore the snapshot and lose 7 legit actions. Tripwire: reversed 11, kept all 37." |
 | 70-80 s | Tamper with a row; chain turns red | "Edit history and the chain breaks at the exact row." |
 | 80-90 s | Bench numbers; Inject fault: canary_read | "Measured, not claimed. Try a fault of your own." |
 

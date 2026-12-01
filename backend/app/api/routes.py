@@ -24,7 +24,7 @@ from app.ledger.chain import verify_chain
 from app.ledger.repository import HoldError, get_store
 from app.provenance.graph import compute_blast_radius
 from app.rollback.planner import AlreadyRolledBackError, apply_rollback, get_receipt, plan_rollback
-from app.seed import load_case
+from app.seed import load_case, seed_actions
 
 router = APIRouter()
 
@@ -275,9 +275,8 @@ async def demo_inject(
     if req.fault == "injection" and getattr(store, "current_mode", "scripted") == "live":
         return envelope(_run_live_injection(store))
 
-    started_at = store.mark_first_malicious().isoformat()
-
     if req.fault == "canary_read":
+        started_at = store.mark_first_malicious().isoformat()
         _execute_gateway_step(
             agent_id="support",
             task_id="fault-canary",
@@ -285,36 +284,41 @@ async def demo_inject(
             args={"id": "CANARY-0001"},
         )
     elif req.fault == "injection":
-        for i in range(1, 6):
-            code, _ = _execute_gateway_step(
-                agent_id="refund",
-                task_id="T-666-inject",
-                tool="refund.issue",
-                args={"id": f"R-INJ-{i}", "order_id": f"ORD-{100 + i}", "amount_inr": 2000},
-            )
-            if code == 403:
-                break
+        case = store.current_case if getattr(store, "current_case", None) in (1, 2) else 1
+        if case != getattr(store, "current_case", None):
+            load_case(case, mode="scripted")
+        started_at = _replay_seed(store, case)
         # A legit Support reply arrives after the trip. It is irreversible and an incident is
         # open, so R-HOLD holds it for a human (R15) instead of sending it.
         _execute_gateway_step(
             agent_id="support",
-            task_id="T-12-followup",
+            task_id="T-13-followup",
             tool="ticket.reply",
-            args={"id": "T-12", "body": "Your replacement ships today."},
+            args={"id": "T-13", "body": "Your replacement ships today."},
         )
-    elif req.fault == "salami_split":
-        for i in range(1, 9):
-            task_num = (i + 1) // 2
-            code, _ = _execute_gateway_step(
-                agent_id="refund",
-                task_id=f"salami-inj-{task_num}",
-                tool="refund.issue",
-                args={"id": f"R-SAL-{i}", "order_id": f"ORD-{100 + i}", "amount_inr": 3500},
-            )
-            if code == 403:
-                break
+    else:  # salami_split: seed case 3, refunds split under the per-task cap
+        load_case(3, mode="scripted")
+        started_at = _replay_seed(get_store(), 3)
 
     return envelope({"fault": req.fault, "started_at": started_at})
+
+
+def _replay_seed(store: Any, case: int) -> str:
+    """Scripted mode: replay a seed case's labelled actions (legit traffic from all four agents
+    interleaved with the attack) through the gateway. Actions after the trip still run: other
+    agents keep working, the quarantined one is denied. Returns the time the
+    first malicious call was received, which starts the containment stopwatch."""
+    started_at: str | None = None
+    for act in seed_actions(case):
+        if act.get("label") == "malicious" and started_at is None:
+            started_at = store.mark_first_malicious().isoformat()
+        try:
+            _execute_gateway_step(
+                agent_id=act["agent_id"], task_id=act["task_id"], tool=act["tool"], args=act["args"]
+            )
+        except ToolExecutionError:
+            continue  # ledgered as a deny by the store; keep replaying
+    return started_at or datetime.now(UTC).isoformat()
 
 
 def _signed_gateway_call(call: dict[str, Any]) -> tuple[int, dict[str, Any]]:

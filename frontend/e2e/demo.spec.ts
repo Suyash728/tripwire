@@ -10,6 +10,10 @@ test("load incident, quarantine, rollback, receipt, tamper", async ({ page }) =>
   await expect(page.getByTestId("agent-support")).toContainText(/active/i);
   await expect(page.getByTestId("stopwatch")).toBeVisible();
 
+  // Seed case 1 replay: naive snapshot restore loses 7 legit actions; Tripwire keeps all 37.
+  await expect(page.getByTestId("compare-table")).toContainText("7 lost");
+  await expect(page.getByTestId("compare-table")).toContainText("37 kept");
+
   await page.getByRole("button", { name: "Apply rollback" }).click();
   await expect(page.getByTestId("receipt")).toBeVisible();
   await expect(page.getByTestId("compare-table")).toBeVisible();

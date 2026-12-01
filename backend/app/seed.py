@@ -449,16 +449,25 @@ def build_seed_case(case: int) -> dict[str, Any]:
     return data
 
 
-def load_case(case: int, mode: str = "scripted") -> dict[str, Any]:
-    """Load a seed case from seed/case_<n>.json (generating if absent) and reset store."""
+def _seed_data(case: int) -> dict[str, Any]:
+    """Read seed/case_<n>.json, generating it on first use."""
     SEED_DIR.mkdir(parents=True, exist_ok=True)
     path = SEED_DIR / f"case_{case}.json"
     if path.exists():
-        seed_data = json.loads(path.read_text(encoding="utf-8"))
-    else:
-        seed_data = build_seed_case(case)
-        path.write_text(json.dumps(seed_data, indent=2) + "\n", encoding="utf-8")
+        return json.loads(path.read_text(encoding="utf-8"))
+    seed_data = build_seed_case(case)
+    path.write_text(json.dumps(seed_data, indent=2) + "\n", encoding="utf-8")
+    return seed_data
 
+
+def seed_actions(case: int) -> list[dict[str, Any]]:
+    """The labelled scripted actions of a seed case (legit and malicious, in order)."""
+    return list(_seed_data(case)["actions"])
+
+
+def load_case(case: int, mode: str = "scripted") -> dict[str, Any]:
+    """Load a seed case from seed/case_<n>.json (generating if absent) and reset store."""
+    seed_data = _seed_data(case)
     store = get_store()
     store.reset_from_seed(seed_data, case=case, mode=mode)
     reset_nonces()
