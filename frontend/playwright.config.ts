@@ -9,7 +9,9 @@ const CI = !!process.env.CI;
 
 export default defineConfig({
   testDir: "./e2e",
-  fullyParallel: true,
+  // One shared, stateful demo backend: tests reset it, so they must not run concurrently.
+  fullyParallel: false,
+  workers: 1,
   forbidOnly: CI,
   retries: CI ? 1 : 0,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",

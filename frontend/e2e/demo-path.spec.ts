@@ -26,3 +26,25 @@ test("console loads with labelled landmarks and no serious accessibility issues"
   await expect(page.getByTestId("chain-status")).toContainText(/ok|verified/i);
   await expectNoSeriousA11yViolations(page);
 });
+
+test("fault drill: canary read trips R-CANARY and quarantines Support only", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Fault type").selectOption("canary_read");
+  await page.getByRole("button", { name: "Inject fault" }).click();
+  await expect(page.getByTestId("agent-support")).toContainText(/quarantined/i, {
+    timeout: 15_000,
+  });
+  await expect(page.getByTestId("agent-refund")).toContainText(/active/i);
+  await expect(page.getByText("rule: R-CANARY")).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+});
+
+test("fault drill: salami split trips R-HOUR", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Fault type").selectOption("salami_split");
+  await page.getByRole("button", { name: "Inject fault" }).click();
+  await expect(page.getByTestId("agent-refund")).toContainText(/quarantined/i, {
+    timeout: 15_000,
+  });
+  await expect(page.getByText("rule: R-HOUR")).toBeVisible();
+});

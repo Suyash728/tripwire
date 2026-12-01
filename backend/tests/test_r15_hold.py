@@ -125,4 +125,4 @@ def test_injection_drill_ends_with_a_held_support_reply(client, admin, load_case
     client.post("/demo/inject", json={"fault": "injection"}, headers=admin)
     last = client.get("/ledger").json()["data"]["entries"][-1]
     assert (last["agent_id"], last["tool"], last["decision"]) == ("support", "ticket.reply", "hold")
-    assert get_store().tickets["T-12"]["replied"] is False
+    assert get_store().tickets["T-13"]["replied"] is False

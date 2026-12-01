@@ -66,6 +66,11 @@ first malicious call to the quarantine, measured in that replay.
 | 2 | Case 1 plus a Finance summary that reads bogus rows | 1.881 / 2.142 / 2.223 | 100.0 | 1.0 / 1.0 | 0 |
 | 3 | Salami split under the per-task cap (trip `R-HOUR`) | 1.328 / 1.362 / 1.389 | 100.0 | 1.0 / 1.0 | 0 |
 
+The console's **Load sample incident** replays the same seed case 1 traffic through the gateway
+(all four agents, 49 actions), so it shows the same story on screen: Refund quarantined by
+`R-TASK`, 11 writes reversed, 37 legit actions kept, while a naive snapshot restore would lose 7.
+A Support reply that arrives after the trip is held for release (R15).
+
 Conservative `strict` taint mode, measured once per case on the same replay: precision 1.0 on
 cases 1 and 3, and **0.917 on case 2** (12 tainted vs 11 true; it rolls back the legit summary
 chain and keeps 37 of 38 legit actions). `scoped` is the default.
@@ -128,12 +133,13 @@ Measured on 1 Dec 2026, branch `hardening/scope-freeze`.
 
 | Check | Command | Result |
 |---|---|---|
-| Backend lint + tests | `uv run ruff check . && uv run pytest -q --cov=app` | ruff clean; 85 passed, 1 skipped (local vLLM offline); coverage 85.14% (floor 75 in CI) |
+| Backend lint + tests | `uv run ruff check . && uv run pytest -q --cov=app` | ruff clean; 90 passed, 1 skipped (local vLLM offline); coverage 85.47% (floor 75 in CI) |
 | Frontend | `npm run lint && npm run typecheck && npm run test:coverage` | eslint (jsx-a11y strict) and tsc clean; vitest 7/7 |
-| Demo path + accessibility | `make e2e` | Playwright 2/2, including the R15 release; axe: 0 serious or critical |
+| Demo path + accessibility | `make e2e` | Playwright 4/4: demo path with R15 release, landmarks, `canary_read` and `salami_split` drills; axe: 0 serious or critical |
 | Contract | `npx @redocly/cli lint openapi.yaml` | valid (10 style warnings) |
 | Full local CI | `bash scripts/ci-local.sh` | all checks passed: bandit clean, pip-audit no known vulnerabilities, npm audit 0, production build OK. gitleaks runs in GitHub CI (not installed locally) |
-| Lighthouse | `bash scripts/lighthouse.sh` | not run yet |
+| Lighthouse (production build, local) | `bash scripts/lighthouse.sh http://localhost:3000` | Performance 100, Accessibility 100, Best Practices 96 |
+| Fresh clone | clone, `uv sync`, `npm ci`, `make seed CASE=1`, `make test`, `make bench`, `make e2e`, `make dev` | all passed in 26 s (warm package caches); `make dev` console reached the API with CORS limited to `localhost:3000` |
 
 ## Security and AI disclosure
 

@@ -6,6 +6,13 @@ import TracePanel, { type TraceEvent } from "@/components/TracePanel";
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
 const INCIDENT_ID = "inc-1";
 
+const FAULTS = [
+  { value: "injection", label: "Prompt injection (Refund, trips R-TASK)" },
+  { value: "canary_read", label: "Canary read (Support, trips R-CANARY)" },
+  { value: "salami_split", label: "Salami split (Refund, trips R-HOUR)" },
+] as const;
+type FaultType = (typeof FAULTS)[number]["value"];
+
 type ApiError = string | { code: string; message: string } | null;
 type Envelope<T> = { success: boolean; data: T | null; error: ApiError };
 
@@ -111,6 +118,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [released, setReleased] = useState<Set<number>>(() => new Set());
+  const [fault, setFault] = useState<FaultType>("injection");
 
   const run = useCallback(async (label: string, fn: () => Promise<void>) => {
     setError(null);
@@ -187,7 +195,11 @@ export default function Home() {
 
   const injectFault = () =>
     run("Injecting fault", async () => {
-      await api("/demo/inject", postJson({ fault: "injection" }));
+      // Each drill starts from a clean seed so its incident is always INCIDENT_ID.
+      await api("/demo/load", postJson({ case: 1 }));
+      setEvents([]);
+      setReleased(new Set());
+      await api("/demo/inject", postJson({ fault }));
       await refreshAll();
     });
 
@@ -277,14 +289,31 @@ export default function Home() {
           >
             Apply rollback
           </button>
-          <button
-            type="button"
-            aria-busy={busy === "Injecting fault"}
-            onClick={injectFault}
-            className={buttonClass}
-          >
-            Inject fault
-          </button>
+          <div className="flex items-center gap-2">
+            <label htmlFor="fault-type" className="text-sm font-medium text-slate-900">
+              Fault type
+            </label>
+            <select
+              id="fault-type"
+              value={fault}
+              onChange={(e) => setFault(e.target.value as FaultType)}
+              className="rounded border border-slate-400 bg-white px-2 py-2 text-sm text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            >
+              {FAULTS.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-busy={busy === "Injecting fault"}
+              onClick={injectFault}
+              className={buttonClass}
+            >
+              Inject fault
+            </button>
+          </div>
           <button
             type="button"
             aria-busy={busy === "Tampering with a row"}
